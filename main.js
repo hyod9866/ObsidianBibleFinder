@@ -11302,13 +11302,17 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
         "strong-s",
         '<path d="M 72 30 C 72 20 62 15 50 15 C 36 15 26 22 26 34 C 26 46 38 51 51 54 C 64 57 74 62 74 74 C 74 86 64 93 50 93 C 36 93 26 86 25 76" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>'
       );
+      (0, import_obsidian.addIcon)(
+        "bible-b",
+        '<path d="M 27 15 L 27 93 M 27 15 L 51 15 C 64 15 70 22 70 33.5 C 70 45 64 52 51 52 L 27 52 M 27 52 L 53 52 C 66 52 73 60 73 72.5 C 73 85 66 93 53 93 L 27 93" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>'
+      );
     } catch (e) {
-      console.warn("addIcon strong-s failed:", e);
+      console.warn("addIcon strong-s/bible-b failed:", e);
     }
     this.registerView(VIEW_TYPE_STRONG_BIBLE, (leaf) => new StrongBibleView(leaf, this));
     this.registerView(VIEW_TYPE_BIBLE_MAP, (leaf) => new BibleMapView(leaf, this));
     this.registerView(VIEW_TYPE_BIBLE_COMPARE, (leaf) => new BibleCompareView(leaf, this));
-    this.addRibbonIcon("columns", "성경 역본 비교 열기", () => {
+    this.addRibbonIcon("bible-b", "성경 역본 비교 열기", () => {
       this.activateCompareView();
     });
     this.addRibbonIcon("strong-s", "\uC2A4\uD2B8\uB871 \uC6D0\uC5B4 \uC131\uACBD \uC5F4\uAE30", () => {
@@ -11646,12 +11650,24 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
   }
   async fetchStrongJsonRemote(relPath) {
     const cleanRel = String(relPath || "").replace(/^\/+/, "");
-    const url = `https://raw.githubusercontent.com/hyod9866/sermon-commentary-data/main/strong_json/${encodeURI(cleanRel).replace(/#/g, "%23")}`;
-    const res = await (0, import_obsidian.requestUrl)({ url, method: "GET" });
-    if (!res || res.status < 200 || res.status >= 300) {
-      throw new Error(`HTTP ${res ? res.status : "ERR"}`);
+    if (!this._strongRemoteInflight) this._strongRemoteInflight = {};
+    if (this._strongRemoteInflight[cleanRel]) {
+      return this._strongRemoteInflight[cleanRel];
     }
-    return typeof res.json === "object" && res.json !== null ? res.json : JSON.parse(res.text);
+    const url = `https://raw.githubusercontent.com/hyod9866/sermon-commentary-data/main/strong_json/${encodeURI(cleanRel).replace(/#/g, "%23")}`;
+    const reqPromise = (async () => {
+      try {
+        const res = await (0, import_obsidian.requestUrl)({ url, method: "GET" });
+        if (!res || res.status < 200 || res.status >= 300) {
+          throw new Error(`HTTP ${res ? res.status : "ERR"}`);
+        }
+        return typeof res.json === "object" && res.json !== null ? res.json : JSON.parse(res.text);
+      } finally {
+        delete this._strongRemoteInflight[cleanRel];
+      }
+    })();
+    this._strongRemoteInflight[cleanRel] = reqPromise;
+    return reqPromise;
   }
   async readSdbBookJson(sdbName, bookNum) {
     const folderName = sdbName.replace(/\.sdb$/i, "");
@@ -12089,18 +12105,20 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
         workspace.rightSplit.expand();
       }
       if (initialSearch) {
-        const doSearch = () => {
+        let attempts = 0;
+        const waitAndSearch = () => {
           const sLeaf = workspace.getLeavesOfType(VIEW_TYPE_STRONG_BIBLE)[0];
-          if (sLeaf && sLeaf.view) {
-            const view = sLeaf.view;
+          const view = sLeaf && sLeaf.view;
+          if (view && view.versesContainerEl && view.bibleSelectKorEl && view.bibleSelectKorEl.value && typeof view.performSearch === "function") {
             if (view.searchEl) view.searchEl.value = initialSearch;
-            if (typeof view.performSearch === "function") {
-              view.performSearch(initialSearch);
-            }
+            view.performSearch(initialSearch);
+            return;
+          }
+          if (++attempts < 30) {
+            setTimeout(waitAndSearch, 80);
           }
         };
-        setTimeout(doSearch, 60);
-        setTimeout(doSearch, 220);
+        setTimeout(waitAndSearch, 40);
       }
       this.doFocusStrong(leaf);
     }
@@ -14320,8 +14338,9 @@ var StrongBibleView = class extends import_obsidian.ItemView {
   }
   async performSearch(queryText) {
     if (this.plugin) this.plugin._lastFocusedBibleViewType = VIEW_TYPE_STRONG_BIBLE;
-    if (!queryText)
+    if (!queryText || !this.versesContainerEl)
       return;
+    const seq = (this._searchSeq = (this._searchSeq || 0) + 1);
     this.currentSearch = queryText;
     const regex = /((?:[1-3]\s*)?[가-힣a-zA-Z]{1,10}(?:[1-3]서)?)\s*(\d{1,3})(?:\s*[:：]\s*(\d{1,3}))?/;
     const match = queryText.match(regex);
@@ -14341,14 +14360,14 @@ var StrongBibleView = class extends import_obsidian.ItemView {
     this.versesContainerEl.empty();
     const loadingEl = this.versesContainerEl.createEl("div", { text: "\uB85C\uB529 \uC911...", cls: "loading-text" });
     const hardFallback = setTimeout(() => {
-      if (this.versesContainerEl.contains(loadingEl)) {
+      if (seq === this._searchSeq && this.versesContainerEl.contains(loadingEl)) {
         this.versesContainerEl.empty();
         this.versesContainerEl.createDiv({
           text: "\u26A0\uFE0F \uC6D0\uC5B4 \uC131\uACBD \uB370\uC774\uD130\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.\n_strong_json \uD3F4\uB354 \uB610\uB294 \uC778\uD130\uB137(GitHub) \uC5F0\uACB0\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.",
           cls: "error-text"
         });
       }
-    }, 12e3);
+    }, 15e3);
     const mode = this.displayModeSelectEl.value;
     const winFolder = this.plugin.settings.bethlehemWinFolder;
     const runQuery = async (sdbName, dctName, isEnglish) => {
@@ -14365,7 +14384,6 @@ var StrongBibleView = class extends import_obsidian.ItemView {
             const folderName = sdbName.replace(/\.sdb$/i, "");
             throw new Error(`JSON \uD30C\uC77C \uC5C6\uC74C: ${jsonFolder}/${folderName}/${bookNum}.json`);
           }
-          const pattern = /<W([HG]\d+)>/g;
           const verses = Object.entries(chapterData).map(([v, btext]) => {
             const bt = btext;
             return {
@@ -14376,25 +14394,7 @@ var StrongBibleView = class extends import_obsidian.ItemView {
               raw_text: bt.replace(/<W[HG]\d+>/g, "")
             };
           }).sort((a, b) => a.verse - b.verse);
-          const strongCodes = /* @__PURE__ */ new Set();
-          for (const vd of verses) {
-            let m;
-            pattern.lastIndex = 0;
-            while ((m = pattern.exec(vd.btext)) !== null)
-              strongCodes.add(m[1]);
-          }
-          const lexicon = {};
-          if (strongCodes.size > 0 && dctName) {
-            for (const code of strongCodes) {
-              try {
-                const def = await this.plugin.readDctCodeJson(dctName, code);
-                if (def)
-                  lexicon[code] = def;
-              } catch (e) {
-              }
-            }
-          }
-          return { verses, lexicon };
+          return { verses, lexicon: {} };
         } else {
           const db = await this.plugin.getDbConnection(winFolder, sdbName, false);
           const stmt = db.prepare("SELECT book, chapter, verse, btext FROM Bible WHERE book=:b AND chapter=:c ORDER BY verse ASC");
@@ -14440,21 +14440,26 @@ var StrongBibleView = class extends import_obsidian.ItemView {
     };
     let korData = null;
     let engData = null;
+    let kwanjuMap = {};
     try {
-      if (mode === "korean" || mode === "both") {
-        korData = await runQuery(this.bibleSelectKorEl.value, this.lexiconSelectKorEl.value, false);
-      }
-      if (mode === "english" || mode === "both") {
-        engData = await runQuery(this.bibleSelectEngEl.value, this.lexiconSelectEngEl.value, true);
-      }
+      const [kRes, eRes, kwRes] = await Promise.all([
+        (mode === "korean" || mode === "both") ? runQuery(this.bibleSelectKorEl.value, this.lexiconSelectKorEl.value, false) : Promise.resolve(null),
+        (mode === "english" || mode === "both") ? runQuery(this.bibleSelectEngEl.value, this.lexiconSelectEngEl.value, true) : Promise.resolve(null),
+        this.plugin.getKwanjuData(bookNum, chapter).catch(() => ({}))
+      ]);
+      korData = kRes;
+      engData = eRes;
+      kwanjuMap = kwRes || {};
     } catch (queryErr) {
       clearTimeout(hardFallback);
+      if (seq !== this._searchSeq) return;
       console.error("performSearch \uC804\uCCB4 \uC624\uB958:", queryErr);
       this.versesContainerEl.empty();
       this.versesContainerEl.createDiv({ text: `\uC870\uD68C \uC2E4\uD328: ${queryErr.message}`, cls: "error-text" });
       return;
     }
     clearTimeout(hardFallback);
+    if (seq !== this._searchSeq) return;
     this.versesContainerEl.empty();
     if (!korData && !engData) {
       this.versesContainerEl.createDiv({ text: "\uC131\uACBD \uB370\uC774\uD130\uB97C \uBD88\uB7EC\uC624\uB294 \uB370 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.", cls: "error-text" });
@@ -14480,7 +14485,6 @@ var StrongBibleView = class extends import_obsidian.ItemView {
     korVerses.forEach((v) => allVersesSet.add(v.verse));
     engVerses.forEach((v) => allVersesSet.add(v.verse));
     const sortedVerseNums = Array.from(allVersesSet).sort((a, b) => a - b);
-    const kwanjuMap = await this.plugin.getKwanjuData(bookNum, chapter);
     sortedVerseNums.forEach((vNum) => {
       const vBlock = this.versesContainerEl.createDiv({ cls: "strong-verse-block" });
       vBlock.style.cssText = "margin-bottom: 12px; padding: 6px; border-radius: 4px;";
@@ -14570,6 +14574,7 @@ var StrongBibleView = class extends import_obsidian.ItemView {
       }
     });
     this.lexiconContainerEl.empty();
+    this.lexiconContainerEl.createDiv({ text: `${code} 원어 사전 불러오는 중...`, cls: "loading-text" });
     const winFolder = this.plugin.settings.bethlehemWinFolder;
     const runDictQuery = async (dctName, scode) => {
       if (!dctName)
@@ -14592,8 +14597,11 @@ var StrongBibleView = class extends import_obsidian.ItemView {
         return null;
       }
     };
-    const korDef = await runDictQuery(this.lexiconSelectKorEl.value, code);
-    const engDef = await runDictQuery(this.lexiconSelectEngEl.value, code);
+    const [korDef, engDef] = await Promise.all([
+      runDictQuery(this.lexiconSelectKorEl.value, code),
+      runDictQuery(this.lexiconSelectEngEl.value, code)
+    ]);
+    if (this.selectedStrongCode !== code) return;
     this.lexiconContainerEl.empty();
     const cardEl = this.lexiconContainerEl.createDiv({ cls: "strong-lexicon-card" });
     cardEl.style.cssText = "display: flex; flex-direction: column; gap: 15px;";
@@ -14944,7 +14952,7 @@ var BibleCompareView = class extends import_obsidian.ItemView {
     return "성경 역본 비교";
   }
   getIcon() {
-    return "columns";
+    return "bible-b";
   }
   getResultsContainer() {
     if (this.resultsContainerEl && this.resultsContainerEl.isConnected) {
