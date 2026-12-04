@@ -13258,6 +13258,8 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     this.composing = false;
     this.renderLimit = 100;
     this.itemEls = [];
+    this.rangeStartIdx = 0;
+    this.rangeEndIdx = BIBLE_ORDER.length - 1;
     this.plugin = plugin;
     this.initialQuery = initialQuery;
     this.onSelect = onSelect;
@@ -13339,6 +13341,62 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
         this.search();
       }
     });
+    const ntStartIdx = BIBLE_ORDER_MAP.has("\uB9C8") ? BIBLE_ORDER_MAP.get("\uB9C8") : 39;
+    const otEndIdx = ntStartIdx - 1;
+    const maxBookIdx = BIBLE_ORDER.length - 1;
+    const scopeGroup = versionSelectContainer.createDiv({ cls: "bible-multi-search-scope-group" });
+    const pillsWrap = scopeGroup.createDiv({ cls: "bible-multi-search-scope-pills" });
+    const btnAll = pillsWrap.createEl("button", { type: "button", text: "\uC804\uCCB4", cls: "bible-multi-search-scope-btn is-active" });
+    const btnOt = pillsWrap.createEl("button", { type: "button", text: "\uAD6C\uC57D", cls: "bible-multi-search-scope-btn" });
+    const btnNt = pillsWrap.createEl("button", { type: "button", text: "\uC2E0\uC57D", cls: "bible-multi-search-scope-btn" });
+    const btnCustom = pillsWrap.createEl("button", { type: "button", text: "\uBC94\uC704\uC120\uD0DD", cls: "bible-multi-search-scope-btn" });
+    const rangeWrap = scopeGroup.createDiv({ cls: "bible-multi-search-range-wrap" });
+    const startBookSelect = rangeWrap.createEl("select", { cls: "bible-multi-search-range-select" });
+    rangeWrap.createEl("span", { text: "~", cls: "bible-multi-search-range-tilde" });
+    const endBookSelect = rangeWrap.createEl("select", { cls: "bible-multi-search-range-select" });
+    BIBLE_ORDER.forEach((shortName, idx) => {
+      const fullName = BIBLE_FULL_NAMES[shortName] || shortName;
+      startBookSelect.createEl("option", { value: String(idx), text: fullName });
+      endBookSelect.createEl("option", { value: String(idx), text: fullName });
+    });
+    const syncScopeUI = (forceCustom = false) => {
+      startBookSelect.value = String(this.rangeStartIdx);
+      endBookSelect.value = String(this.rangeEndIdx);
+      btnAll.toggleClass("is-active", !forceCustom && this.rangeStartIdx === 0 && this.rangeEndIdx === maxBookIdx);
+      btnOt.toggleClass("is-active", !forceCustom && this.rangeStartIdx === 0 && this.rangeEndIdx === otEndIdx);
+      btnNt.toggleClass("is-active", !forceCustom && this.rangeStartIdx === ntStartIdx && this.rangeEndIdx === maxBookIdx);
+      const isPreset = !forceCustom && (
+        (this.rangeStartIdx === 0 && this.rangeEndIdx === maxBookIdx) ||
+        (this.rangeStartIdx === 0 && this.rangeEndIdx === otEndIdx) ||
+        (this.rangeStartIdx === ntStartIdx && this.rangeEndIdx === maxBookIdx)
+      );
+      btnCustom.toggleClass("is-active", !isPreset);
+    };
+    const applyRange = (sIdx, eIdx, forceCustom = false) => {
+      this.rangeStartIdx = sIdx;
+      this.rangeEndIdx = eIdx;
+      syncScopeUI(forceCustom);
+      this.selectedIndex = -1;
+      this.search();
+    };
+    btnAll.addEventListener("click", () => applyRange(0, maxBookIdx));
+    btnOt.addEventListener("click", () => applyRange(0, otEndIdx));
+    btnNt.addEventListener("click", () => applyRange(ntStartIdx, maxBookIdx));
+    btnCustom.addEventListener("click", () => {
+      syncScopeUI(true);
+      startBookSelect.focus();
+    });
+    startBookSelect.addEventListener("change", () => {
+      const sIdx = Number(startBookSelect.value);
+      const eIdx = Math.max(sIdx, this.rangeEndIdx);
+      applyRange(sIdx, eIdx);
+    });
+    endBookSelect.addEventListener("change", () => {
+      const eIdx = Number(endBookSelect.value);
+      const sIdx = Math.min(this.rangeStartIdx, eIdx);
+      applyRange(sIdx, eIdx);
+    });
+    syncScopeUI();
     const inputsContainer = contentEl.createDiv({ cls: "bible-multi-search-inputs-container" });
     inputsContainer.style.cssText = "display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; justify-content: space-between !important; align-items: center !important; gap: 10px !important; margin-bottom: 20px !important; width: 100% !important; box-sizing: border-box !important;";
     for (let i = 0; i < 3; i++) {
@@ -13426,6 +13484,10 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     const refQueries = queries.map((q) => q.replace(/\s+/g, ""));
     const results = [];
     for (const verse of this.currentSearchVersion.verses) {
+      const bookIdx = BIBLE_ORDER_MAP.get(verse.book);
+      if (bookIdx != null && (bookIdx < this.rangeStartIdx || bookIdx > this.rangeEndIdx)) {
+        continue;
+      }
       const contentLower = verse.content.toLowerCase();
       const bookLower = verse.bookFullName.toLowerCase();
       // 장절 표기를 여러 형태로 만들어 두고 그중 하나라도 맞으면 통과
