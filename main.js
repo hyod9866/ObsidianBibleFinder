@@ -11048,7 +11048,7 @@ var DEFAULT_SETTINGS = {
   mapAutoSync: false,
   strongRefColorLight: "#1e40af",
   strongRefColorDark: "#58a6ff",
-  bibleDataDownloadUrl: "https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.2.4/sermon_bible_data.zip",
+  bibleDataDownloadUrl: "https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.26/sermon_bible_data.zip",
   compareSelectedVersions: [],
   compareClearOnSearch: true,
   compareFontSize: 15,
@@ -14944,10 +14944,9 @@ async function smmExtractZipToVault(app, zipBuffer, onProgress) {
  */
 async function smmDownloadAndInstallData(plugin, customUrl) {
   const primaryUrl = customUrl || (plugin.settings && plugin.settings.bibleDataDownloadUrl) ||
-    'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.2.4/sermon_bible_data.zip';
+    'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.26/sermon_bible_data.zip';
   const fallbackUrls = [
-    'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.2.3/sermon_bible_data.zip',
-    'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.2.2/sermon_bible_data.zip',
+    'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.26/sermon_bible_data.zip',
     'https://github.com/hyod9866/ObsidianSermonMindmap/releases/download/v0.19.0/sermon_bible_data.zip',
     'https://github.com/hyod9866/ObsidianSermonMindmap/releases/download/v0.18.9/sermon_bible_data.zip'
   ];
