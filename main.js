@@ -13276,15 +13276,22 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     if (Array.isArray(this.inputs)) {
       this.inputs.forEach((inp) => {
         try {
+          inp.value = "";
           inp.blur();
         } catch (e) {}
       });
     }
-    // [중요] 한글 조합 중이었을 때 macOS IME가 비동기로 입력창 내부에서 글자를 확정/배출하도록 80ms 대기 후 닫기
+    // macOS IME가 조합 중이던 글자를 에디터(0번 줄 ---)로 흘려보내지 않도록
+    // 모달 내부의 비텍스트 버튼(escFocusSink)으로 포커스를 먼저 넘겨 조합을 모달 안에서 종결시킨다.
+    if (this.escFocusSink && typeof this.escFocusSink.focus === "function") {
+      try {
+        this.escFocusSink.focus({ preventScroll: true });
+      } catch (e) {}
+    }
     if (wasComposing) {
       setTimeout(() => {
         this.close();
-      }, 80);
+      }, 120);
     } else {
       this.close();
     }
@@ -13309,6 +13316,10 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       text: "\u{1F4D6} \uC131\uACBD \uB2E4\uC911 \uB2E8\uC5B4 \uAC80\uC0C9 (AND)",
       cls: "bible-multi-search-title"
     });
+    this.escFocusSink = contentEl.createEl("button", { type: "button" });
+    this.escFocusSink.tabIndex = -1;
+    this.escFocusSink.setAttribute("aria-hidden", "true");
+    this.escFocusSink.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
     const versionSelectContainer = contentEl.createDiv({ cls: "bible-multi-search-version-container" });
     versionSelectContainer.createEl("span", {
       text: "\u{1F4D6} \uAC80\uC0C9 \uB300\uC0C1 \uC131\uACBD: ",
@@ -13691,15 +13702,22 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
             }
             if (this.savedTopLineText !== null && this.savedTopLineText !== void 0 && (!this.savedCursor || this.savedCursor.line !== 0)) {
               const curTop = this.editor.getLine(0);
-              if (
-                typeof curTop === "string" &&
-                curTop !== "---" &&
-                this.savedTopLineText.length > 0 &&
-                curTop !== this.savedTopLineText &&
-                curTop.length > this.savedTopLineText.length &&
-                curTop.includes(this.savedTopLineText)
-              ) {
-                this.editor.setLine(0, this.savedTopLineText);
+              if (typeof curTop === "string" && curTop !== this.savedTopLineText) {
+                if (this.savedTopLineText === "---") {
+                  const line1 = typeof this.editor.getLine === "function" ? this.editor.getLine(1) : null;
+                  if (line1 === "---" && typeof this.editor.replaceRange === "function" && curTop.length <= 6) {
+                    this.editor.replaceRange("", { line: 0, ch: 0 }, { line: 1, ch: 0 });
+                  } else if (curTop.includes("---") || (curTop.length <= 6 && typeof line1 === "string" && /^[A-Za-z가-힣0-9_-]+\s*:/.test(line1))) {
+                    this.editor.setLine(0, "---");
+                  }
+                } else if (
+                  curTop !== "---" &&
+                  this.savedTopLineText.length > 0 &&
+                  curTop.length > this.savedTopLineText.length &&
+                  curTop.includes(this.savedTopLineText)
+                ) {
+                  this.editor.setLine(0, this.savedTopLineText);
+                }
               }
             }
           }
