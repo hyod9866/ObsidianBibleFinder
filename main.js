@@ -13675,16 +13675,30 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
             this.editor.focus();
           }
           // [핵심 이중방어] 만약 macOS 한글 조합 글자('녕' 등)가 에디터로 유출되어 줄 내용이 변했다면 원상 복구!
+          // 단, frontmatter 구분선('---')이나 속성 영역을 덮어쓰지 않도록 유출 문자열이 추가된 경우만 복구
           if (typeof this.editor.getLine === "function" && typeof this.editor.setLine === "function") {
             if (this.savedCursor && this.savedLineText !== null && this.savedLineText !== void 0) {
               const curLine = this.editor.getLine(this.savedCursor.line);
-              if (curLine !== this.savedLineText) {
+              if (
+                typeof curLine === "string" &&
+                curLine !== "---" &&
+                curLine !== this.savedLineText &&
+                curLine.length > this.savedLineText.length &&
+                curLine.includes(this.savedLineText)
+              ) {
                 this.editor.setLine(this.savedCursor.line, this.savedLineText);
               }
             }
             if (this.savedTopLineText !== null && this.savedTopLineText !== void 0 && (!this.savedCursor || this.savedCursor.line !== 0)) {
               const curTop = this.editor.getLine(0);
-              if (curTop !== this.savedTopLineText) {
+              if (
+                typeof curTop === "string" &&
+                curTop !== "---" &&
+                this.savedTopLineText.length > 0 &&
+                curTop !== this.savedTopLineText &&
+                curTop.length > this.savedTopLineText.length &&
+                curTop.includes(this.savedTopLineText)
+              ) {
                 this.editor.setLine(0, this.savedTopLineText);
               }
             }
