@@ -14244,8 +14244,9 @@ var StrongBibleView = class extends import_obsidian.ItemView {
     mainSplitEl.style.cssText = "display: flex; flex-direction: column; flex: 1; overflow: hidden;";
     this.versesContainerEl = mainSplitEl.createDiv({ cls: "strong-bible-verses-pane" });
     const savedHeight = this.plugin.settings.strongVersesPaneHeight;
-    const initialHeightStyle = (savedHeight && savedHeight > 50)
-      ? `flex: none; height: ${savedHeight}px;`
+    const isMobile = this.plugin && typeof this.plugin.isOnMobile === "function" && this.plugin.isOnMobile();
+    const initialHeightStyle = (!isMobile && savedHeight && savedHeight > 50)
+      ? `flex: none; height: ${savedHeight}px; max-height: 75%;`
       : "flex: 3;";
     this.versesContainerEl.style.cssText = `${initialHeightStyle} min-height: 80px; overflow-y: auto; padding: 10px; font-size: ` + (this.plugin.settings.strongFontSize || 15) + "px;";
     const resizerEl = mainSplitEl.createDiv({ cls: "strong-bible-resizer" });
@@ -14274,7 +14275,9 @@ var StrongBibleView = class extends import_obsidian.ItemView {
     const moveResize = (clientY) => {
       if (!isResizing) return;
       const dy = clientY - startY;
-      const newHeight = Math.max(60, startTopHeight + dy);
+      const splitH = mainSplitEl.getBoundingClientRect().height || 0;
+      const maxH = splitH > 160 ? Math.max(80, splitH - 100) : 9999;
+      const newHeight = Math.min(maxH, Math.max(60, startTopHeight + dy));
       this.versesContainerEl.style.flex = "none";
       this.versesContainerEl.style.height = `${newHeight}px`;
     };
@@ -14287,7 +14290,7 @@ var StrongBibleView = class extends import_obsidian.ItemView {
       gripBar.style.opacity = "0.6";
       document.body.style.cursor = "";
       const finalH = Math.round(this.versesContainerEl.getBoundingClientRect().height);
-      if (finalH > 50 && this.plugin) {
+      if (finalH > 50 && this.plugin && !(typeof this.plugin.isOnMobile === "function" && this.plugin.isOnMobile())) {
         this.plugin.settings.strongVersesPaneHeight = finalH;
         this.plugin.saveSettings();
       }
