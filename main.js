@@ -11054,6 +11054,7 @@ var DEFAULT_SETTINGS = {
   compareFontSize: 15,
   compareAutoSync: false,
   compareVerseNumFormat: "paren",
+  compareHideUnselectedVersions: false,
   strongFontSize: 15
 };
 var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
@@ -12043,6 +12044,7 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
               for (const commLeaf of commLeaves) {
                 if (commLeaf && commLeaf.view) {
                   const commView = commLeaf.view;
+                  if (!commView.plugin?.settings?.autoFollowEditor) continue;
                   if (commView.inputEl && commView.inputEl.value !== cleanRef) {
                     commView.inputEl.value = cleanRef;
                   }
@@ -12227,6 +12229,10 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
   doFocusInput(inputEl) {
     if (!inputEl) return;
     try {
+      const win = inputEl.ownerDocument && inputEl.ownerDocument.defaultView;
+      if (win && win !== window && typeof win.focus === "function") {
+        win.focus();
+      }
       inputEl.focus();
       if (typeof inputEl.select === "function") {
         inputEl.select();
@@ -12347,6 +12353,33 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
     setTimeout(run, 40);
     setTimeout(run, 120);
   }
+  doFocusVaultAi(leaf) {
+    this._lastFocusedBibleViewType = "sermon-vault-ai-view";
+    const run = () => {
+      let targetLeaf = leaf;
+      if (!targetLeaf || !targetLeaf.view) {
+        const leaves = this.app.workspace.getLeavesOfType("sermon-vault-ai-view");
+        targetLeaf = leaves[0];
+      }
+      if (targetLeaf) {
+        this.app.workspace.revealLeaf(targetLeaf);
+        if (this.app.workspace.rightSplit && typeof this.app.workspace.rightSplit.expand === "function") {
+          this.app.workspace.rightSplit.expand();
+        }
+        if (typeof this.app.workspace.setActiveLeaf === "function") {
+          try { this.app.workspace.setActiveLeaf(targetLeaf, { focus: true }); } catch (e) {}
+        }
+        if (targetLeaf.view) {
+          const input = targetLeaf.view.inputEl || targetLeaf.view.containerEl?.querySelector(".svai-textarea");
+          this.doFocusInput(input);
+        }
+      }
+    };
+    run();
+    requestAnimationFrame(run);
+    setTimeout(run, 40);
+    setTimeout(run, 120);
+  }
   isLeafCurrentlyVisible(leaf) {
     if (!leaf || !leaf.containerEl) return false;
     const el = leaf.containerEl;
@@ -12378,7 +12411,8 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
 
     // 3) DOM 스타일 확인 (display: none 이거나 visibility: hidden 인 경우만 제외)
     try {
-      const style = window.getComputedStyle(el);
+      const win = el.ownerDocument && el.ownerDocument.defaultView ? el.ownerDocument.defaultView : window;
+      const style = win.getComputedStyle(el);
       if (style.display === "none" || style.visibility === "hidden") return false;
     } catch (e) {}
 
@@ -12426,6 +12460,10 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
       this.doFocusDict(activeLeaf);
       return;
     }
+    if (activeType === "sermon-vault-ai-view") {
+      this.doFocusVaultAi(activeLeaf);
+      return;
+    }
 
     // 2. 현재 사이드바나 작업 공간에 실제로 표시(visible) 중인 뷰 판별
     let strongLeaves = workspace.getLeavesOfType(VIEW_TYPE_STRONG_BIBLE);
@@ -12468,12 +12506,27 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
       });
     }
 
+    let vaultAiLeaves = workspace.getLeavesOfType("sermon-vault-ai-view");
+    if (!vaultAiLeaves || vaultAiLeaves.length === 0) {
+      vaultAiLeaves = [];
+      workspace.iterateAllLeaves((l) => {
+        if (l && l.view && typeof l.view.getViewType === "function" && l.view.getViewType() === "sermon-vault-ai-view") {
+          vaultAiLeaves.push(l);
+        }
+      });
+    }
+
     const visibleStrongLeaf = strongLeaves.find((l) => this.isLeafCurrentlyVisible(l));
     const visibleCompareLeaf = compareLeaves.find((l) => this.isLeafCurrentlyVisible(l));
     const visibleCommLeaf = commLeaves.find((l) => this.isLeafCurrentlyVisible(l));
     const visibleDictLeaf = dictLeaves.find((l) => this.isLeafCurrentlyVisible(l));
+    const visibleVaultAiLeaf = vaultAiLeaves.find((l) => this.isLeafCurrentlyVisible(l));
 
     // A) 마지막 사용/포커스 뷰가 화면에 보이는 경우 최우선 포커스!
+    if (this._lastFocusedBibleViewType === "sermon-vault-ai-view" && visibleVaultAiLeaf) {
+      this.doFocusVaultAi(visibleVaultAiLeaf);
+      return;
+    }
     if (this._lastFocusedBibleViewType === "sermon-bible-dictionary-view" && visibleDictLeaf) {
       this.doFocusDict(visibleDictLeaf);
       return;
@@ -12492,24 +12545,32 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
     }
 
     // B) 단 하나의 뷰만 보이는 경우 -> 해당 뷰로 포커스
-    if (visibleDictLeaf && !visibleStrongLeaf && !visibleCompareLeaf && !visibleCommLeaf) {
+    if (visibleVaultAiLeaf && !visibleDictLeaf && !visibleStrongLeaf && !visibleCompareLeaf && !visibleCommLeaf) {
+      this.doFocusVaultAi(visibleVaultAiLeaf);
+      return;
+    }
+    if (visibleDictLeaf && !visibleVaultAiLeaf && !visibleStrongLeaf && !visibleCompareLeaf && !visibleCommLeaf) {
       this.doFocusDict(visibleDictLeaf);
       return;
     }
-    if (visibleCommLeaf && !visibleStrongLeaf && !visibleCompareLeaf && !visibleDictLeaf) {
+    if (visibleCommLeaf && !visibleVaultAiLeaf && !visibleStrongLeaf && !visibleCompareLeaf && !visibleDictLeaf) {
       this.doFocusComm(visibleCommLeaf);
       return;
     }
-    if (visibleStrongLeaf && !visibleCompareLeaf && !visibleCommLeaf && !visibleDictLeaf) {
+    if (visibleStrongLeaf && !visibleVaultAiLeaf && !visibleCompareLeaf && !visibleCommLeaf && !visibleDictLeaf) {
       this.doFocusStrong(visibleStrongLeaf);
       return;
     }
-    if (visibleCompareLeaf && !visibleStrongLeaf && !visibleCommLeaf && !visibleDictLeaf) {
+    if (visibleCompareLeaf && !visibleVaultAiLeaf && !visibleStrongLeaf && !visibleCommLeaf && !visibleDictLeaf) {
       this.doFocusCompare(visibleCompareLeaf);
       return;
     }
 
     // C) 여러 뷰가 동시에 보이는 경우 (창 분할 등): 보이는 것 중 우선순위 적용
+    if (visibleVaultAiLeaf && this._lastFocusedBibleViewType === "sermon-vault-ai-view") {
+      this.doFocusVaultAi(visibleVaultAiLeaf);
+      return;
+    }
     if (visibleDictLeaf && this._lastFocusedBibleViewType === "sermon-bible-dictionary-view") {
       this.doFocusDict(visibleDictLeaf);
       return;
@@ -12526,12 +12587,24 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
       }
       return;
     }
+    if (visibleVaultAiLeaf) { this.doFocusVaultAi(visibleVaultAiLeaf); return; }
     if (visibleDictLeaf) { this.doFocusDict(visibleDictLeaf); return; }
     if (visibleCommLeaf) { this.doFocusComm(visibleCommLeaf); return; }
     if (visibleStrongLeaf) { this.doFocusStrong(visibleStrongLeaf); return; }
     if (visibleCompareLeaf) { this.doFocusCompare(visibleCompareLeaf); return; }
 
     // D) 화면에 아무 성경 관련 뷰도 보이지 않는 경우: 마지막 사용 뷰 열기
+    if (this._lastFocusedBibleViewType === "sermon-vault-ai-view") {
+      try {
+        const svai = this.app.plugins?.plugins?.['sermon-vault-ai'];
+        if (svai && typeof svai.activateView === 'function') {
+          await svai.activateView();
+          const vLeaf = workspace.getLeavesOfType("sermon-vault-ai-view")[0];
+          if (vLeaf) this.doFocusVaultAi(vLeaf);
+          return;
+        }
+      } catch (e) {}
+    }
     if (this._lastFocusedBibleViewType === "sermon-bible-dictionary-view") {
       try {
         const scf = this.app.plugins?.plugins?.['sermon-commentary-finder'];
@@ -14262,6 +14335,22 @@ var StrongBibleView = class extends import_obsidian.ItemView {
     let startY = 0;
     let startTopHeight = 0;
 
+    let activeResizeDoc = null;
+    let activeResizeWin = null;
+    const onTouchMove = (e) => {
+      if (!isResizing) return;
+      if (e.touches && e.touches.length > 0) {
+        moveResize(e.touches[0].clientY);
+        if (e.cancelable) e.preventDefault();
+      }
+    };
+    const onMouseMove = (e) => {
+      if (!isResizing) return;
+      moveResize(e.clientY);
+    };
+    const onTouchEnd = () => stopResize();
+    const onMouseUp = () => stopResize();
+
     const startResize = (clientY) => {
       isResizing = true;
       startY = clientY;
@@ -14269,7 +14358,14 @@ var StrongBibleView = class extends import_obsidian.ItemView {
       resizerEl.style.backgroundColor = "var(--interactive-accent)";
       gripBar.style.backgroundColor = "#ffffff";
       gripBar.style.opacity = "1";
-      document.body.style.cursor = "row-resize";
+      activeResizeDoc = resizerEl.ownerDocument || document;
+      activeResizeWin = activeResizeDoc.defaultView || window;
+      activeResizeDoc.body.style.cursor = "row-resize";
+      activeResizeWin.addEventListener("touchmove", onTouchMove, { passive: false });
+      activeResizeWin.addEventListener("touchend", onTouchEnd);
+      activeResizeWin.addEventListener("touchcancel", onTouchEnd);
+      activeResizeDoc.addEventListener("mousemove", onMouseMove);
+      activeResizeDoc.addEventListener("mouseup", onMouseUp);
     };
 
     const moveResize = (clientY) => {
@@ -14288,7 +14384,18 @@ var StrongBibleView = class extends import_obsidian.ItemView {
       resizerEl.style.backgroundColor = "var(--border-color)";
       gripBar.style.backgroundColor = "var(--text-muted)";
       gripBar.style.opacity = "0.6";
-      document.body.style.cursor = "";
+      if (activeResizeDoc) {
+        activeResizeDoc.body.style.cursor = "";
+        activeResizeDoc.removeEventListener("mousemove", onMouseMove);
+        activeResizeDoc.removeEventListener("mouseup", onMouseUp);
+      }
+      if (activeResizeWin) {
+        activeResizeWin.removeEventListener("touchmove", onTouchMove);
+        activeResizeWin.removeEventListener("touchend", onTouchEnd);
+        activeResizeWin.removeEventListener("touchcancel", onTouchEnd);
+      }
+      activeResizeDoc = null;
+      activeResizeWin = null;
       const finalH = Math.round(this.versesContainerEl.getBoundingClientRect().height);
       if (finalH > 50 && this.plugin && !(typeof this.plugin.isOnMobile === "function" && this.plugin.isOnMobile())) {
         this.plugin.settings.strongVersesPaneHeight = finalH;
@@ -14336,31 +14443,12 @@ var StrongBibleView = class extends import_obsidian.ItemView {
       }
     }, { passive: false });
 
-    const onTouchMove = (e) => {
-      if (!isResizing) return;
-      if (e.touches && e.touches.length > 0) {
-        moveResize(e.touches[0].clientY);
-        if (e.cancelable) e.preventDefault();
-      }
-    };
-    const onTouchEnd = () => stopResize();
-    window.addEventListener("touchmove", onTouchMove, { passive: false });
-    window.addEventListener("touchend", onTouchEnd);
-    window.addEventListener("touchcancel", onTouchEnd);
-
     resizerEl.addEventListener("mousedown", (e) => {
       if (!isResizing) {
         startResize(e.clientY);
         e.preventDefault();
       }
     });
-    const onMouseMove = (e) => {
-      if (!isResizing) return;
-      moveResize(e.clientY);
-    };
-    const onMouseUp = () => stopResize();
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
     this.lexiconContainerEl = mainSplitEl.createDiv({ cls: "strong-bible-lexicon-pane" });
     this.lexiconContainerEl.style.cssText = "flex: 2; min-height: 80px; overflow-y: auto; padding: 10px; background-color: var(--background-primary); font-size: " + (this.plugin.settings.strongFontSize || 15) + "px;";
     this.clearLexiconView();
@@ -15227,12 +15315,28 @@ var BibleCompareView = class extends import_obsidian.ItemView {
     const btnGroup = row3Header.createDiv({ cls: "bible-compare-btn-group" });
     const selectAllBtn = btnGroup.createEl("button", { text: "전체 선택", cls: "bible-compare-mini-btn", title: "모든 성경 역본 선택" });
     const deselectAllBtn = btnGroup.createEl("button", { text: "전체 해제", cls: "bible-compare-mini-btn", title: "모든 성경 역본 선택 해제" });
+    const hideUnselectedBtn = btnGroup.createEl("button", { cls: "bible-compare-mini-btn" });
+    const syncHideBtnState = () => {
+      const isHidden = !!this.plugin.settings.compareHideUnselectedVersions;
+      hideUnselectedBtn.classList.toggle("active", isHidden);
+      hideUnselectedBtn.setText(isHidden ? "전체 역본 보기" : "선택역본 외 숨기기");
+      hideUnselectedBtn.title = isHidden ? "숨겨진 역본을 다시 펼쳐서 선택/해제하기" : "선택된 역본만 남기고 나머지 역본 접기";
+    };
+    syncHideBtnState();
 
     this.versionsContainerEl = row3Wrapper.createDiv({ cls: "bible-compare-row3-versions" });
     this.renderVersionChips();
     if (this.plugin && (!this.plugin.bibles || this.plugin.bibles.size === 0) && typeof this.plugin.loadBibleData === "function") {
       this.plugin.loadBibleData().then(() => this.renderVersionChips());
     }
+
+    hideUnselectedBtn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      this.plugin.settings.compareHideUnselectedVersions = !this.plugin.settings.compareHideUnselectedVersions;
+      await this.plugin.saveSettings();
+      syncHideBtnState();
+      this.renderVersionChips();
+    });
 
     selectAllBtn.addEventListener("click", async (e) => {
       e.preventDefault();
@@ -15282,7 +15386,22 @@ var BibleCompareView = class extends import_obsidian.ItemView {
       this.plugin.settings.compareSelectedVersions = selected;
     }
 
-    available.forEach(bible => {
+    const hideUnselected = !!this.plugin.settings.compareHideUnselectedVersions;
+    this.versionsContainerEl.classList.toggle("is-collapsed-ribbon", hideUnselected);
+
+    const visibleBibles = hideUnselected
+      ? available.filter(bible => selected.includes(bible.name))
+      : available;
+
+    if (hideUnselected && visibleBibles.length === 0) {
+      this.versionsContainerEl.createSpan({
+        text: "선택된 역본이 없습니다 ('전체 역본 보기'를 눌러 선택하세요)",
+        cls: "bible-compare-empty-hint"
+      });
+      return;
+    }
+
+    visibleBibles.forEach(bible => {
       const isSelected = selected.includes(bible.name);
       let cleanLabel = bible.name;
       if (cleanLabel.startsWith("e")) cleanLabel = cleanLabel.substring(1);
