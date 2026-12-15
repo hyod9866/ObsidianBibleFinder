@@ -11595,12 +11595,27 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
     }));
 
     this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
+      const vt = leaf && leaf.view && typeof leaf.view.getViewType === "function" ? leaf.view.getViewType() : "";
+      if (vt === VIEW_TYPE_STRONG_BIBLE || vt === VIEW_TYPE_BIBLE_COMPARE || vt === "sermon-commentary-view" || vt === "sermon-bible-dictionary-view" || vt === "sermon-vault-ai-view") {
+        this._lastFocusedBibleViewType = vt;
+      }
       if (leaf && leaf.view instanceof import_obsidian.MarkdownView) {
         this.lastActiveMarkdownView = leaf.view;
         this.handleCursorActivity();
         setTimeout(() => this.handleCursorActivity(), 50);
       }
     }));
+    const trackBibleViewFocus = (evt) => {
+      const t = evt && evt.target;
+      if (!t || typeof t.closest !== "function") return;
+      if (t.closest(".scf-view")) this._lastFocusedBibleViewType = "sermon-commentary-view";
+      else if (t.closest(".scf-dict-view")) this._lastFocusedBibleViewType = "sermon-bible-dictionary-view";
+      else if (t.closest(".strong-bible-view-container")) this._lastFocusedBibleViewType = VIEW_TYPE_STRONG_BIBLE;
+      else if (t.closest(".bible-compare-container")) this._lastFocusedBibleViewType = VIEW_TYPE_BIBLE_COMPARE;
+      else if (t.closest(".sermon-vault-ai-container")) this._lastFocusedBibleViewType = "sermon-vault-ai-view";
+    };
+    this.registerDomEvent(document, "pointerdown", trackBibleViewFocus, true);
+    this.registerDomEvent(document, "focusin", trackBibleViewFocus, true);
     this.app.workspace.onLayoutReady(() => {
       try {
         const v = this.app.workspace.getActiveViewOfType(import_obsidian.MarkdownView);
