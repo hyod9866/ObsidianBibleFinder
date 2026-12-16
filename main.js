@@ -13514,7 +13514,8 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       input.style.cssText = "width: 100% !important; box-sizing: border-box !important; padding: 8px 10px !important; font-size: 0.95em;";
       this.inputs.push(input);
       input.addEventListener("input", () => {
-        if (this._suppressInputReset) return;
+        const doc = this.containerEl?.ownerDocument || document;
+        if (this._suppressInputReset || doc.activeElement !== input) return;
         this.selectedIndex = -1;
         this.search();
       });
@@ -13540,8 +13541,9 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       this.inputs[0].value = this.initialQuery;
     }
     this.resultsContainer = contentEl.createDiv({ cls: "bible-multi-search-results-container" });
+    this.resultsContainer.tabIndex = -1;
     // 결과는 세로로만 스크롤하고, 긴 구절은 줄바꿈해서 가로 스크롤이 안 생기게 한다
-    this.resultsContainer.style.cssText = "width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; overflow-x: hidden !important; overflow-y: auto !important; max-height: 60vh !important; overflow-wrap: anywhere;";
+    this.resultsContainer.style.cssText = "width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; overflow-x: hidden !important; overflow-y: auto !important; max-height: 60vh !important; overflow-wrap: anywhere; outline: none;";
     this.scope.register([], "Escape", (e) => {
       e.preventDefault();
       this.closeModalSafely();
@@ -13563,6 +13565,7 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       if (this.selectedIndex >= 0 && this.selectedIndex < this.verses.length) {
         e.preventDefault();
         e.stopPropagation();
+        e.stopImmediatePropagation();
         this.toggleCheck(this.verses[this.selectedIndex]);
       }
     };
@@ -13778,13 +13781,16 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       const wasComposing = this.composing;
       this._suppressInputReset = true;
       inp.blur();
+      if (this.resultsContainer && typeof this.resultsContainer.focus === "function") {
+        this.resultsContainer.focus({ preventScroll: true });
+      }
       setTimeout(() => {
         if (wasComposing && inp.value.length > snap.length && inp.value.startsWith(snap)) {
           inp.value = snap;
         }
         this._suppressInputReset = false;
         this.composing = false;
-      }, 20);
+      }, 80);
     }
     this.selectedIndex += direction;
     if (this.selectedIndex < 0) {
