@@ -13553,6 +13553,7 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       if (e.key === "ArrowDown" || e.code === "ArrowDown" || e.key === "ArrowUp" || e.code === "ArrowUp") {
         e.preventDefault();
         e.stopPropagation();
+        e.stopImmediatePropagation();
         const dir = (e.key === "ArrowDown" || e.code === "ArrowDown") ? 1 : -1;
         this.navigateResults(dir);
         return;
@@ -13767,6 +13768,9 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
   navigateResults(direction) {
     if (this.verses.length === 0)
       return;
+    const now = Date.now();
+    if (this._lastNavAt && now - this._lastNavAt < 40) return;
+    this._lastNavAt = now;
     const doc = this.containerEl?.ownerDocument || document;
     if (doc.activeElement && this.inputs.includes(doc.activeElement)) {
       const inp = doc.activeElement;
