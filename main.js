@@ -13542,14 +13542,6 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     this.resultsContainer = contentEl.createDiv({ cls: "bible-multi-search-results-container" });
     // 결과는 세로로만 스크롤하고, 긴 구절은 줄바꿈해서 가로 스크롤이 안 생기게 한다
     this.resultsContainer.style.cssText = "width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; overflow-x: hidden !important; overflow-y: auto !important; max-height: 60vh !important; overflow-wrap: anywhere;";
-    this.scope.register([], "ArrowDown", (e) => {
-      e.preventDefault();
-      this.navigateResults(1);
-    });
-    this.scope.register([], "ArrowUp", (e) => {
-      e.preventDefault();
-      this.navigateResults(-1);
-    });
     this.scope.register([], "Escape", (e) => {
       e.preventDefault();
       this.closeModalSafely();
