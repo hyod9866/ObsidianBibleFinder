@@ -11275,7 +11275,9 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
             }
           } catch (e) {}
           const list = Array.isArray(selectedVerses) ? selectedVerses : [selectedVerses];
-          const formatted = this.assembleVerses(list, false, modal.currentSearchVersion);
+          const formatted = list.length > 1
+            ? list.map((v) => this.assembleVerses([v], false, modal.currentSearchVersion).replace(/\n+$/, "")).join("\n\n") + "\n"
+            : this.assembleVerses(list, false, modal.currentSearchVersion);
           editor.replaceSelection(formatted);
           if (typeof editor.focus === "function") {
             editor.focus();
