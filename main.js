@@ -11048,7 +11048,7 @@ var DEFAULT_SETTINGS = {
   mapAutoSync: false,
   strongRefColorLight: "#1e40af",
   strongRefColorDark: "#58a6ff",
-  bibleDataDownloadUrl: "https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.26/sermon_bible_data.zip",
+  bibleDataDownloadUrl: "https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.38/sermon_bible_data.zip",
   compareSelectedVersions: [],
   compareClearOnSearch: true,
   compareFontSize: 15,
@@ -12861,7 +12861,14 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
             eagerNames.has(versionName);
           if (isEager) {
             try {
-              const text = await adapter.read(filePath);
+              let text = await adapter.read(filePath);
+              if (versionName === "\uAC1C\uC5ED\uD55C\uAE00") {
+                const patched = patchKoreanRevisedText(text);
+                if (patched !== text) {
+                  text = patched;
+                  try { await adapter.write(filePath, text); } catch (e) {}
+                }
+              }
               const parsedVersion = this.parseBtxText(filePath, versionName, text);
               newBibles.set(filePath, parsedVersion);
             } catch (err) {
@@ -15075,6 +15082,36 @@ var BibleMapView = class extends import_obsidian.ItemView {
  * (c) 2010-2023 Vladimir Agafonkin, (c) 2010-2011 CloudMade
  */
 
+function patchKoreanRevisedText(text) {
+  if (!text) return text;
+  const rules = [
+    ['지키는 자이니까', '지키는 자니이까'],
+    ['하살마웹과', '하살마웻과'],
+    ['블렛셋', '블레셋'],
+    ['16느 10:25 르훔, 하삼나,', '16느 10:25 르훔, 하삽나,'],
+    ['치솟거리가', '치소거리가'],
+    ['핏방울', '피 방울'],
+    ['저줏거리', '저주거리'],
+    ['노랫소리', '노래소리'],
+    ['유리 바닷가에', '유리 바다가에'],
+    ['오랫동안', '오래동안'],
+    ['셋째', '세째'],
+    ['넷째', '네째'],
+    ['일찍이', '일찌기'],
+    ['가까웠', '가까왔'],
+    ['일꾼', '일군'],
+    ['품꾼', '품군'],
+    ['사냥꾼', '사냥군'],
+    ['살찐', '살진'],
+    ['괴로워', '괴로와']
+  ];
+  let out = text;
+  for (const [oldStr, newStr] of rules) {
+    if (out.includes(oldStr)) out = out.split(oldStr).join(newStr);
+  }
+  return out;
+}
+
 /**
  * ZIP 파일 버퍼를 순수 JS로 풀어서 vault 안에 각 파일로 저장한다.
  */
@@ -15177,8 +15214,9 @@ async function smmExtractZipToVault(app, zipBuffer, onProgress) {
  */
 async function smmDownloadAndInstallData(plugin, customUrl) {
   const primaryUrl = customUrl || (plugin.settings && plugin.settings.bibleDataDownloadUrl) ||
-    'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.26/sermon_bible_data.zip';
+    'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.38/sermon_bible_data.zip';
   const fallbackUrls = [
+    'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.38/sermon_bible_data.zip',
     'https://github.com/hyod9866/ObsidianBibleFinder/releases/download/v1.3.26/sermon_bible_data.zip',
     'https://github.com/hyod9866/ObsidianSermonMindmap/releases/download/v0.19.0/sermon_bible_data.zip',
     'https://github.com/hyod9866/ObsidianSermonMindmap/releases/download/v0.18.9/sermon_bible_data.zip'
