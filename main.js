@@ -11253,7 +11253,7 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
             defaultQuery = line.substring(wordRange.start, wordRange.end).trim();
           }
         }
-        const modal = new BibleMultiSearchModal(this.app, this, defaultQuery, (selectedVerse) => {
+        const modal = new BibleMultiSearchModal(this.app, this, defaultQuery, (selectedVerses) => {
           try {
             if (leaf && this.app && this.app.workspace) {
               this.app.workspace.setActiveLeaf(leaf, { focus: true });
@@ -11274,7 +11274,8 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
               editor.setCursor(savedCursor);
             }
           } catch (e) {}
-          const formatted = this.assembleVerses([selectedVerse], false, modal.currentSearchVersion);
+          const list = Array.isArray(selectedVerses) ? selectedVerses : [selectedVerses];
+          const formatted = this.assembleVerses(list, false, modal.currentSearchVersion);
           editor.replaceSelection(formatted);
           if (typeof editor.focus === "function") {
             editor.focus();
@@ -13342,6 +13343,7 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     this.inputs = [];
     this.verses = [];
     this.selectedIndex = -1;
+    this.checkedVerses = new Map();
     this.chosen = false;
     this.composing = false;
     this.renderLimit = 100;
@@ -13548,11 +13550,27 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       e.preventDefault();
       this.closeModalSafely();
     });
+    this._onModalSpaceKeyDown = (e) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (e.code !== "Space" && e.key !== " ") return;
+      const doc = this.containerEl?.ownerDocument || document;
+      const activeEl = doc.activeElement;
+      if (activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")) return;
+      if (this.selectedIndex >= 0 && this.selectedIndex < this.verses.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleCheck(this.verses[this.selectedIndex]);
+      }
+    };
+    const modalDoc = this.containerEl?.ownerDocument || document;
+    modalDoc.addEventListener("keydown", this._onModalSpaceKeyDown, true);
     this.scope.register([], "Enter", (e) => {
       e.preventDefault();
       // 한글 조합을 확정하려고 누른 Enter 는 무시 (조합 중에 선택되어 버리는 것 방지)
       if (this.composing || e.isComposing || e.keyCode === 229) return;
-      if (this.selectedIndex >= 0 && this.selectedIndex < this.verses.length) {
+      if (this.checkedVerses.size > 0) {
+        this.selectVerses([...this.checkedVerses.values()]);
+      } else if (this.selectedIndex >= 0 && this.selectedIndex < this.verses.length) {
         this.selectVerse(this.verses[this.selectedIndex]);
       } else if (this.verses.length > 0) {
         this.selectVerse(this.verses[0]);
@@ -13671,12 +13689,22 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     const total = this.verses.length;
     const shown = Math.min(this.renderLimit, total);
     const countEl = this.resultsContainer.createDiv({ cls: "bible-multi-search-count" });
-    countEl.textContent = (shown < total ? `\uCD1D ${total}\uAC1C \uAD6C\uC808 \uC911 ${shown}\uAC1C \uD45C\uC2DC` : `\uCD1D ${total}\uAC1C \uAD6C\uC808`);
-    countEl.style.cssText = "font-size: 0.85em; opacity: 0.7; margin: 2px 0 8px 2px;";
+    const checkedCount = this.checkedVerses.size;
+    const baseCountTxt = shown < total ? `\uCD1D ${total}\uAC1C \uAD6C\uC808 \uC911 ${shown}\uAC1C \uD45C\uC2DC` : `\uCD1D ${total}\uAC1C \uAD6C\uC808`;
+    countEl.textContent = checkedCount > 0
+      ? `${baseCountTxt}  ·  ✓ ${checkedCount}개 선택됨 (Enter: 일괄 삽입)`
+      : `${baseCountTxt}  ·  (↓↑ 이동 후 Space: 다중 선택)`;
+    countEl.style.cssText = "font-size: 0.85em; opacity: 0.8; margin: 2px 0 8px 2px;";
     this.verses.slice(0, shown).forEach((verse, idx) => {
+      const vKey = `${verse.book}:${verse.chapter}:${verse.verse}`;
+      const isChecked = this.checkedVerses.has(vKey);
       const itemEl = this.resultsContainer.createDiv({
-        cls: `bible-multi-search-result-item ${idx === this.selectedIndex ? "is-selected" : ""}`
+        cls: `bible-multi-search-result-item ${idx === this.selectedIndex ? "is-selected" : ""} ${isChecked ? "is-checked" : ""}`
       });
+      if (isChecked) {
+        itemEl.style.borderLeft = "3px solid var(--interactive-accent)";
+        itemEl.style.background = "var(--background-modifier-active-hover)";
+      }
       this.itemEls.push(itemEl);
       let bookDisplay = BIBLE_FULL_NAMES[verse.book] || verse.book;
       if (isEnglish) {
@@ -13699,14 +13727,28 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
         else if (fmt === "raw")
           bookDisplay = verse.rawBook;
       }
-      itemEl.createDiv({
-        cls: "bible-search-suggestion-title",
-        text: `${bookDisplay} ${verse.chapter}\uC7A5 ${verse.verse}\uC808`
+      const titleEl = itemEl.createDiv({
+        cls: "bible-search-suggestion-title"
       });
+      titleEl.style.cssText = "display: flex; align-items: center; gap: 6px;";
+      const chk = titleEl.createEl("input", { type: "checkbox" });
+      chk.checked = isChecked;
+      chk.style.cssText = "margin: 0; cursor: pointer;";
+      chk.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.selectedIndex = idx;
+        this.toggleCheck(verse);
+      });
+      titleEl.createSpan({ text: `${bookDisplay} ${verse.chapter}\uC7A5 ${verse.verse}\uC808` });
       const contentEl = itemEl.createDiv({ cls: "bible-search-suggestion-content" });
       contentEl.innerHTML = this.highlightKeywords(verse.content, queries);
       itemEl.addEventListener("click", () => {
-        this.selectVerse(verse);
+        if (this.checkedVerses.size > 0) {
+          this.selectedIndex = idx;
+          this.toggleCheck(verse);
+        } else {
+          this.selectVerse(verse);
+        }
       });
     });
     if (shown < total) {
@@ -13722,6 +13764,10 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
   navigateResults(direction) {
     if (this.verses.length === 0)
       return;
+    const doc = this.containerEl?.ownerDocument || document;
+    if (doc.activeElement && this.inputs.includes(doc.activeElement)) {
+      doc.activeElement.blur();
+    }
     this.selectedIndex += direction;
     if (this.selectedIndex < 0) {
       this.selectedIndex = 0;
@@ -13737,6 +13783,26 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       selectedEl.scrollIntoView({ block: "nearest" });
     }
   }
+  toggleCheck(verse) {
+    if (!verse) return;
+    const vKey = `${verse.book}:${verse.chapter}:${verse.verse}`;
+    if (this.checkedVerses.has(vKey)) {
+      this.checkedVerses.delete(vKey);
+    } else {
+      this.checkedVerses.set(vKey, { ...verse });
+    }
+    const prevScroll = this.resultsContainer ? this.resultsContainer.scrollTop : 0;
+    this.renderResults();
+    if (this.resultsContainer) this.resultsContainer.scrollTop = prevScroll;
+    const selectedEl = this.itemEls[this.selectedIndex];
+    if (selectedEl) selectedEl.scrollIntoView({ block: "nearest" });
+  }
+  selectVerses(verses) {
+    if (this.chosen || !verses || verses.length === 0) return;
+    this.chosen = true;
+    this.onSelect(verses.map(v => ({ ...v })));
+    this.close();
+  }
   selectVerse(verse) {
     // [수정] 어떤 경로로든 두 번 불려도 한 번만 삽입되도록 잠금.
     // (Enter 중복 처리, 클릭과 키 입력이 겹치는 경우, 한글 입력기 동작 등
@@ -13744,11 +13810,16 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     if (this.chosen) return;
     this.chosen = true;
     const safeVerse = { ...verse };
-    this.onSelect(safeVerse);
+    this.onSelect([safeVerse]);
     this.close();
   }
   close() {
     this.composing = false;
+    if (this._onModalSpaceKeyDown) {
+      const modalDoc = this.containerEl?.ownerDocument || document;
+      modalDoc.removeEventListener("keydown", this._onModalSpaceKeyDown, true);
+      this._onModalSpaceKeyDown = null;
+    }
     if (Array.isArray(this.inputs)) {
       this.inputs.forEach((inp) => {
         try {
