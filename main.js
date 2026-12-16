@@ -13348,6 +13348,7 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     this.checkedVerses = new Map();
     this.chosen = false;
     this.composing = false;
+    this._suppressInputReset = false;
     this.renderLimit = 100;
     this.itemEls = [];
     this.rangeStartIdx = 0;
@@ -13513,6 +13514,7 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       input.style.cssText = "width: 100% !important; box-sizing: border-box !important; padding: 8px 10px !important; font-size: 0.95em;";
       this.inputs.push(input);
       input.addEventListener("input", () => {
+        if (this._suppressInputReset) return;
         this.selectedIndex = -1;
         this.search();
       });
@@ -13554,9 +13556,16 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     });
     this._onModalSpaceKeyDown = (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-      if (e.code !== "Space" && e.key !== " ") return;
       const doc = this.containerEl?.ownerDocument || document;
       const activeEl = doc.activeElement;
+      if (e.key === "ArrowDown" || e.code === "ArrowDown" || e.key === "ArrowUp" || e.code === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = (e.key === "ArrowDown" || e.code === "ArrowDown") ? 1 : -1;
+        this.navigateResults(dir);
+        return;
+      }
+      if (e.code !== "Space" && e.key !== " ") return;
       if (activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")) return;
       if (this.selectedIndex >= 0 && this.selectedIndex < this.verses.length) {
         e.preventDefault();
@@ -13768,7 +13777,18 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
       return;
     const doc = this.containerEl?.ownerDocument || document;
     if (doc.activeElement && this.inputs.includes(doc.activeElement)) {
-      doc.activeElement.blur();
+      const inp = doc.activeElement;
+      const snap = inp.value;
+      const wasComposing = this.composing;
+      this._suppressInputReset = true;
+      inp.blur();
+      setTimeout(() => {
+        if (wasComposing && inp.value.length > snap.length && inp.value.startsWith(snap)) {
+          inp.value = snap;
+        }
+        this._suppressInputReset = false;
+        this.composing = false;
+      }, 20);
     }
     this.selectedIndex += direction;
     if (this.selectedIndex < 0) {
