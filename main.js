@@ -11124,7 +11124,11 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
     } catch (e) {
       this.customBookMap = {};
     }
-    await this.loadBibleData();
+    this.app.workspace.onLayoutReady(() => {
+      this.loadBibleData().then(() => {
+        try { this.updateStatusBar(); } catch (e) {}
+      }).catch(() => {});
+    });
     this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
       if (leaf && leaf.view instanceof import_obsidian.MarkdownView) {
         this.lastActiveMarkdownView = leaf.view;
@@ -11134,7 +11138,11 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
       id: "reload-bible-data",
       name: "\uC131\uACBD \uB370\uC774\uD130 \uC0C8\uB85C\uACE0\uCE68 (Reload Bible Data)",
       callback: async () => {
-        await this.loadBibleData();
+        this.app.workspace.onLayoutReady(() => {
+      this.loadBibleData().then(() => {
+        try { this.updateStatusBar(); } catch (e) {}
+      }).catch(() => {});
+    });
         this.updateStatusBar();
         new import_obsidian.Notice(`\uC131\uACBD \uB370\uC774\uD130 \uC0C8\uB85C\uACE0\uCE68 \uC644\uB8CC! (\uB85C\uB4DC\uB41C \uBC84\uC804: ${this.bibles.size}\uAC1C)`);
       }
