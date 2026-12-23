@@ -12467,28 +12467,30 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
   async focusActiveBibleSearch(preferType = "") {
     const { workspace } = this.app;
 
-    // 1. 현재 활성 탭(activeLeaf)이 직접 스트롱 성경, 역본 비교, 주석, 성경사전이라면 그 뷰의 검색창 포커스
+    // 1. 현재 활성 탭(activeLeaf)이 실제로 화면에 보이는 상태이고 스트롱/비교/주석/사전/AI라면 그 뷰의 검색창 포커스
     const activeLeaf = workspace.activeLeaf;
     const activeType = activeLeaf && activeLeaf.view && typeof activeLeaf.view.getViewType === "function" ? activeLeaf.view.getViewType() : "";
-    if (activeType === VIEW_TYPE_STRONG_BIBLE) {
-      this.doFocusStrong(activeLeaf);
-      return;
-    }
-    if (activeType === VIEW_TYPE_BIBLE_COMPARE) {
-      this.doFocusCompare(activeLeaf);
-      return;
-    }
-    if (activeType === "sermon-commentary-view") {
-      this.doFocusComm(activeLeaf);
-      return;
-    }
-    if (activeType === "sermon-bible-dictionary-view") {
-      this.doFocusDict(activeLeaf);
-      return;
-    }
-    if (activeType === "sermon-vault-ai-view") {
-      this.doFocusVaultAi(activeLeaf);
-      return;
+    if (activeLeaf && this.isLeafCurrentlyVisible(activeLeaf)) {
+      if (activeType === VIEW_TYPE_STRONG_BIBLE) {
+        this.doFocusStrong(activeLeaf);
+        return;
+      }
+      if (activeType === VIEW_TYPE_BIBLE_COMPARE) {
+        this.doFocusCompare(activeLeaf);
+        return;
+      }
+      if (activeType === "sermon-commentary-view") {
+        this.doFocusComm(activeLeaf);
+        return;
+      }
+      if (activeType === "sermon-bible-dictionary-view") {
+        this.doFocusDict(activeLeaf);
+        return;
+      }
+      if (activeType === "sermon-vault-ai-view") {
+        this.doFocusVaultAi(activeLeaf);
+        return;
+      }
     }
 
     // 2. 현재 사이드바나 작업 공간에 실제로 표시(visible) 중인 뷰 판별
@@ -14927,6 +14929,7 @@ var StrongBibleView = class extends import_obsidian.ItemView {
       const contentEl = korSection.createDiv({ cls: "lexicon-content" });
       contentEl.innerHTML = cleanLexicon(korDef);
       contentEl.style.cssText = "font-size: inherit; line-height: 1.5; color: var(--text-normal);";
+      this._linkifyStrongRefs(contentEl);
     } else {
       korSection.createDiv({ text: "\uD55C\uAE00 \uC0AC\uC804 \uC815\uBCF4\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.", cls: "lexicon-empty" }).style.cssText = "color: var(--text-muted); font-style: italic; font-size: inherit;";
     }
@@ -14942,6 +14945,54 @@ var StrongBibleView = class extends import_obsidian.ItemView {
     }
     const curFont = this.plugin.settings.strongFontSize || 15;
     if (this._applyStrongFontSize) this._applyStrongFontSize(curFont);
+  }
+  _linkifyStrongRefs(container) {
+    if (!container) return;
+    const scf = this.plugin?.app?.plugins?.plugins?.["sermon-commentary-finder"];
+    const refRe = /(?<![가-힣A-Za-z])((?:창세기|출애굽기|레위기|민수기|신명기|여호수아|사사기|룻기|사무엘상|사무엘하|열왕기상|열왕기하|역대상|역대하|에스라|느헤미야|에스더|욥기|시편|잠언|전도서|아가|이사야|예레미야애가|예레미야|에스겔|다니엘|호세아|요엘|아모스|오바댜|요나|미가|나훔|하박국|스바냐|학개|스가랴|말라기|마태복음|마가복음|누가복음|요한복음|사도행전|로마서|고린도전서|고린도후서|갈라디아서|에베소서|빌립보서|골로새서|데살로니가전서|데살로니가후서|디모데전서|디모데후서|디도서|빌레몬서|히브리서|야고보서|베드로전서|베드로후서|요한일서|요한이서|요한삼서|요한계시록|유다서|삼상|삼하|왕상|왕하|대상|대하|고전|고후|살전|살후|딤전|딤후|벧전|벧후|요일|요이|요삼|창|출|레|민|신|수|삿|룻|스|느|에|욥|시|잠|전|아|사|렘|애|겔|단|호|욜|암|옵|욘|미|나|합|습|학|슥|말|마|막|눅|요|행|롬|갈|엡|빌|골|딛|몬|히|약|유|계)\s*\d{1,3}\s*[:：.]\s*\d{1,3}(?:\s*[-~–]\s*\d{1,3}(?:\s*[:：.]\s*\d{1,3})?)?(?:\s*[,;]\s*(?:\d{1,3}\s*[:：.]\s*)?\d{1,3}(?:\s*[-~–]\s*\d{1,3}(?:\s*[:：.]\s*\d{1,3})?)?)*)/g;
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+    const textNodes = [];
+    let n;
+    while ((n = walker.nextNode())) {
+      const p = n.parentElement;
+      if (!p || p.closest("a, button, code, pre, .scf-dict-verse-link, .strong-code-link")) continue;
+      if (n.nodeValue && /\d/.test(n.nodeValue)) textNodes.push(n);
+    }
+    for (const tNode of textNodes) {
+      const text = tNode.nodeValue;
+      refRe.lastIndex = 0;
+      let lastIdx = 0;
+      let m;
+      const frag = document.createDocumentFragment();
+      let changed = false;
+      while ((m = refRe.exec(text)) !== null) {
+        const refStr = m[1];
+        if (m.index > lastIdx) frag.appendChild(document.createTextNode(text.slice(lastIdx, m.index)));
+        const link = document.createElement("span");
+        link.className = "scf-dict-verse-link";
+        link.textContent = refStr;
+        link.title = `클릭 시 성경 본문 보기: ${refStr}`;
+        link.style.cssText = "color: var(--bf-strong-ref-color, #2563eb); font-weight: 600; text-decoration: underline; cursor: pointer;";
+        link.addEventListener("click", async (evt) => {
+          evt.stopPropagation();
+          evt.preventDefault();
+          const curScf = this.plugin?.app?.plugins?.plugins?.["sermon-commentary-finder"];
+          if (curScf && typeof curScf.showVersePopover === "function") {
+            await curScf.showVersePopover(refStr, link);
+          } else if (this.searchEl && typeof this.performSearch === "function") {
+            this.searchEl.value = refStr;
+            this.performSearch(refStr);
+          }
+        });
+        frag.appendChild(link);
+        lastIdx = m.index + m[0].length;
+        changed = true;
+      }
+      if (changed) {
+        if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+        tNode.parentNode.replaceChild(frag, tNode);
+      }
+    }
   }
   displayKwanjuInBottomPane(refTitle, kwanjuText) {
     const curFont = this.plugin.settings.strongFontSize || 15;
