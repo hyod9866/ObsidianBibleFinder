@@ -11246,6 +11246,7 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
         const savedCursor = editor.getCursor ? { ...editor.getCursor() } : null;
         const savedLineText = savedCursor && typeof editor.getLine === "function" ? editor.getLine(savedCursor.line) : null;
         const savedTopLineText = typeof editor.getLine === "function" ? editor.getLine(0) : null;
+        const savedScroll = typeof editor.getScrollInfo === "function" ? editor.getScrollInfo() : null;
         const savedSelection = editor.listSelections ? editor.listSelections().map((s) => ({
           anchor: { ...s.anchor },
           head: { ...s.head }
@@ -11290,7 +11291,7 @@ var BethlehemBiblePlugin = class extends import_obsidian.Plugin {
           if (typeof editor.focus === "function") {
             editor.focus();
           }
-        }, editor, savedCursor, savedSelection, leaf, savedLineText, savedTopLineText);
+        }, editor, savedCursor, savedSelection, leaf, savedLineText, savedTopLineText, savedScroll);
         modal.open();
       },
       hotkeys: [
@@ -13357,7 +13358,7 @@ var BibleVersionSelectModal = class extends import_obsidian.SuggestModal {
   }
 };
 var BibleMultiSearchModal = class extends import_obsidian.Modal {
-  constructor(app, plugin, initialQuery, onSelect, editor, savedCursor, savedSelection, leaf, savedLineText, savedTopLineText) {
+  constructor(app, plugin, initialQuery, onSelect, editor, savedCursor, savedSelection, leaf, savedLineText, savedTopLineText, savedScroll) {
     super(app);
     this.inputs = [];
     this.verses = [];
@@ -13365,6 +13366,7 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     this.checkedVerses = new Map();
     this.chosen = false;
     this.composing = false;
+    this._closing = false;
     this._suppressInputReset = false;
     this.renderLimit = 100;
     this.itemEls = [];
@@ -13379,8 +13381,11 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     this.leaf = leaf;
     this.savedLineText = savedLineText;
     this.savedTopLineText = savedTopLineText;
+    this.savedScroll = savedScroll || null;
   }
   closeModalSafely() {
+    if (this._closing) return;
+    this._closing = true;
     const wasComposing = this.composing;
     this.composing = false;
     if (Array.isArray(this.inputs)) {
@@ -13391,20 +13396,16 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
         } catch (e) {}
       });
     }
-    // macOS IME가 조합 중이던 글자를 에디터(0번 줄 ---)로 흘려보내지 않도록
+    // macOS/iPadOS IME가 조합 중이던 글자를 에디터(0번 줄 ---)로 흘려보내지 않도록
     // 모달 내부의 비텍스트 버튼(escFocusSink)으로 포커스를 먼저 넘겨 조합을 모달 안에서 종결시킨다.
     if (this.escFocusSink && typeof this.escFocusSink.focus === "function") {
       try {
         this.escFocusSink.focus({ preventScroll: true });
       } catch (e) {}
     }
-    if (wasComposing) {
-      setTimeout(() => {
-        this.close();
-      }, 120);
-    } else {
+    setTimeout(() => {
       this.close();
-    }
+    }, wasComposing ? 120 : 16);
   }
   onOpen() {
     const { contentEl } = this;
@@ -13429,7 +13430,7 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     this.escFocusSink = contentEl.createEl("button", { type: "button" });
     this.escFocusSink.tabIndex = -1;
     this.escFocusSink.setAttribute("aria-hidden", "true");
-    this.escFocusSink.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
+    this.escFocusSink.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;";
     const versionSelectContainer = contentEl.createDiv({ cls: "bible-multi-search-version-container" });
     versionSelectContainer.createEl("span", {
       text: "\u{1F4D6} \uAC80\uC0C9 \uB300\uC0C1 \uC131\uACBD: ",
@@ -13877,13 +13878,49 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
     // 1) macOS(WebKit)에서 에디터 커서가 맨 위(line 0, ch 0)로 튕기거나 화면이 맨 위로 스크롤되는 현상 방지
     // 2) 한글 IME 조합 글자('녕' 등)가 에디터로 유출(leak)되어 강제 입력되는 현상 완벽 복구
     if (!this.chosen && this.editor) {
-      const restore = () => {
-        try {
-          if (this.leaf && this.app && this.app.workspace) {
-            this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
+      const hasSavedPos = !!(this.savedCursor && (this.savedCursor.line > 0 || this.savedCursor.ch > 0));
+      const applyCursorAndScroll = () => {
+        if (this.savedSelection && this.savedSelection.length > 0) {
+          const sel = this.savedSelection[0];
+          if (sel && sel.anchor && sel.head && (sel.anchor.line !== sel.head.line || sel.anchor.ch !== sel.head.ch)) {
+            if (typeof this.editor.setSelection === "function") {
+              this.editor.setSelection(sel.anchor, sel.head);
+            }
+          } else if (this.savedCursor && typeof this.editor.setCursor === "function") {
+            this.editor.setCursor(this.savedCursor);
           }
-          if (typeof this.editor.focus === "function") {
-            this.editor.focus();
+        } else if (this.savedCursor && typeof this.editor.setCursor === "function") {
+          this.editor.setCursor(this.savedCursor);
+        }
+        // CM6 레벨에서 커서가 여전히 0(문서 최상단)에 머물러 있으면 직접 selection dispatch로 강제 복원
+        try {
+          const cm = this.editor.cm;
+          if (hasSavedPos && cm && cm.state && cm.state.doc && cm.state.selection) {
+            const head = cm.state.selection.main.head;
+            if (head === 0) {
+              const targetLineNum = Math.min(Math.max(1, this.savedCursor.line + 1), cm.state.doc.lines);
+              const lineObj = cm.state.doc.line(targetLineNum);
+              const offset = Math.min(lineObj.from + (this.savedCursor.ch || 0), lineObj.to);
+              cm.dispatch({ selection: { anchor: offset, head: offset }, scrollIntoView: true });
+            }
+          }
+        } catch (e) {}
+        if (this.savedScroll && typeof this.editor.scrollTo === "function") {
+          this.editor.scrollTo(this.savedScroll.left || 0, this.savedScroll.top || 0);
+        } else if (this.savedCursor && typeof this.editor.scrollIntoView === "function") {
+          this.editor.scrollIntoView({ from: this.savedCursor, to: this.savedCursor }, true);
+        }
+      };
+
+      const restore = (isFollowUp) => {
+        try {
+          if (!isFollowUp) {
+            if (this.leaf && this.app && this.app.workspace) {
+              this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
+            }
+            if (typeof this.editor.focus === "function") {
+              this.editor.focus();
+            }
           }
           // [핵심 이중방어] 만약 macOS 한글 조합 글자('녕' 등)가 에디터로 유출되어 줄 내용이 변했다면 원상 복구!
           // 단, frontmatter 구분선('---')이나 속성 영역을 덮어쓰지 않도록 유출 문자열이 추가된 경우만 복구
@@ -13921,27 +13958,27 @@ var BibleMultiSearchModal = class extends import_obsidian.Modal {
               }
             }
           }
-          if (this.savedSelection && this.savedSelection.length > 0) {
-            const sel = this.savedSelection[0];
-            if (sel && sel.anchor && sel.head && (sel.anchor.line !== sel.head.line || sel.anchor.ch !== sel.head.ch)) {
-              if (typeof this.editor.setSelection === "function") {
-                this.editor.setSelection(sel.anchor, sel.head);
-              }
-            } else if (this.savedCursor && typeof this.editor.setCursor === "function") {
-              this.editor.setCursor(this.savedCursor);
+          if (!isFollowUp) {
+            applyCursorAndScroll();
+          } else {
+            // 후속 패스에서는 macOS/iPadOS WebKit이 커서나 스크롤을 문서 최상단(0,0)으로 튕겨 놓은 경우에만 복원
+            // (이미 정상 복원되어 사용자가 다른 줄로 이동·타이핑 시작한 경우는 절대 간섭하지 않음)
+            const cur = typeof this.editor.getCursor === "function" ? this.editor.getCursor() : null;
+            const jumpedToTop = hasSavedPos && cur && cur.line === 0 && cur.ch === 0;
+            const curScroll = typeof this.editor.getScrollInfo === "function" ? this.editor.getScrollInfo() : null;
+            const scrollJumpedToTop = !!(this.savedScroll && this.savedScroll.top > 20 && curScroll && curScroll.top < 5);
+            if (jumpedToTop || scrollJumpedToTop) {
+              applyCursorAndScroll();
             }
-          } else if (this.savedCursor && typeof this.editor.setCursor === "function") {
-            this.editor.setCursor(this.savedCursor);
-          }
-          if (this.savedCursor && typeof this.editor.scrollIntoView === "function") {
-            this.editor.scrollIntoView({ from: this.savedCursor, to: this.savedCursor }, true);
           }
         } catch (e) {
         }
       };
-      setTimeout(restore, 50);
-      setTimeout(restore, 150);
-      setTimeout(restore, 300);
+      requestAnimationFrame(() => restore(false));
+      setTimeout(() => restore(false), 35);
+      setTimeout(() => restore(true), 120);
+      setTimeout(() => restore(true), 240);
+      setTimeout(() => restore(true), 420);
     }
   }
 };
